@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>VESTIGE - Soul Synthesis</title>
+
+<style>
+body { background:#050505; color:#b9a37e; font-family:Georgia,serif; overflow:hidden; margin:0;}
+#game-container { width:800px; height:500px; background:#0a0a0a; margin:20px auto; position:relative; border:1px solid #3d3224;}
+
+.layer { width:100%; height:100%; position:absolute; display:none;}
+
+#player-world { width:12px; height:12px; background:#fff; position:absolute; border-radius:50%; box-shadow:0 0 15px #fff;}
+#wild-zone { position:absolute; top:150px; left:350px; width:300px; height:250px; border:1px solid #2a2218;}
+
+#menu-overlay { background:rgba(0,0,0,0.95); z-index:100; display:none; align-items:center; justify-content:center;}
+#menu-window { width:85%; height:80%; border:1px solid #3d3224; background:#050505; display:flex; flex-direction:column;}
+
+.menu-tabs { display:flex; border-bottom:1px solid #3d3224;}
+.tab-btn { flex:1; padding:10px; background:none; border:none; color:#5d4d37; cursor:pointer;}
+.tab-btn.active { color:#d4af37;}
+
+.item-row { padding:10px; border-bottom:1px solid #1a1510; display:flex; justify-content:space-between;}
+.use-btn { background:none; border:1px solid #3d3224; color:#b9a37e; cursor:pointer;}
+
+.node { position:absolute; width:70px; height:70px; border:1px solid #3d3224; display:flex; align-items:center; justify-content:center; border-radius:50%; color:#5d4d37;}
+.node.unlocked { color:#d4af37; border-color:#d4af37;}
+
+#combat-ui { background:#050505;}
+.action-link { cursor:pointer; margin:10px; color:#aaa;}
+.hp-text { color:#fff;}
+
+#title-screen, #death-screen { display:flex; flex-direction:column; align-items:center; justify-content:center; background:#000;}
+</style>
+</head>
+
+<body>
+
+<div id="game-container">
+
+<div id="title-screen" class="layer" style="display:flex;">
+<h1>VESTIGE</h1>
+<div class="action-link" onclick="startGame()">Start</div>
+</div>
+
+<div id="death-screen" class="layer">
+<h1>YOU DIED</h1>
+<div class="action-link" onclick="resurrect()">Retry</div>
+</div>
+
+<div id="world" class="layer">
+<div id="wild-zone"></div>
+<div id="player-world"></div>
+</div>
+
+<div id="combat-ui" class="layer">
+<div>
+<div class="action-link" onclick="handleAction('strike')">Strike</div>
+<div class="action-link" onclick="handleAction('defend')">Defend</div>
+</div>
+
+<div>
+Player HP: <span id="pHP"></span><br>
+Enemy HP: <span id="eHP"></span>
+</div>
+</div>
+
+<div id="menu-overlay" class="layer">
+<div id="menu-window">
+<div class="menu-tabs">
+<button class="tab-btn active" onclick="showTab('inv',event)">Inventory</button>
+<button class="tab-btn" onclick="showTab('skills',event)">Skills</button>
+</div>
+
+<div id="inv" class="tab-content">
+<div id="inventory-list"></div>
+</div>
+
+<div id="skills" class="tab-content" style="display:none; position:relative; height:100%;">
+<div class="node unlocked" data-id="blade" style="top:200px;left:200px;">Blade</div>
+<div class="node" data-id="hollow" style="top:100px;left:300px;">Hollow</div>
+</div>
+
+</div>
+</div>
+
+</div>
+
+<script>
+
+let state = {
+mode:"TITLE",
+hp:100,
+maxHp:100,
+souls:0,
+inventory:[],
+pPos:{x:50,y:50},
+unlocked:["blade"]
+};
+
+let enemy = null;
+let lastEncounter = 0;
+
+function switchScreen(id){
+document.querySelectorAll('.layer').forEach(l=>l.style.display='none');
+document.getElementById(id).style.display='block';
+}
+
+function startGame(){
+loadGame();
+state.mode="EXPLORE";
+switchScreen("world");
+gameLoop();
+}
+
+function gameLoop(){
+if(state.mode==="EXPLORE"){
+movePlayer();
+checkEncounter();
+}
+requestAnimationFrame(gameLoop);
+}
+
+let keys={};
+onkeydown=e=>{
+let k=e.key.toLowerCase();
+keys[k]=true;
+
+if(k==="i"){
+toggleMenu();
+}
+};
+
+onkeyup=e=>keys[e.key.toLowerCase()]=false;
+
+function movePlayer(){
+if(keys["w"]) state.pPos.y-=3;
+if(keys["s"]) state.pPos.y+=3;
+if(keys["a"]) state.pPos.x-=3;
+if(keys["d"]) state.pPos.x+=3;
+
+state.pPos.x=Math.max(0,Math.min(788,state.pPos.x));
+state.pPos.y=Math.max(0,Math.min(488,state.pPos.y));
+
+let p=document.getElementById("player-world");
+p.style.left=state.pPos.x+"px";
+p.style.top=state.pPos.y+"px";
+}
+
+function checkEncounter(){
+let now=Date.now();
+if(now-lastEncounter<2000) return;
+
+if(state.pPos.x>350 && Math.random()<0.02){
+lastEncounter=now;
+startCombat();
+}
+}
+
+function startCombat(){
+enemy={hp:30};
+state.mode="COMBAT";
+switchScreen("combat-ui");
+updateCombatUI();
+}
+
+function handleAction(type){
+if(type==="strike"){
+enemy.hp-=10;
+state.hp-=5;
+}
+if(type==="defend"){
+state.hp-=2;
+}
+
+if(enemy.hp<=0){
+state.souls+=10;
+state.inventory.push({name:"Soul",heal:20});
+saveGame();
+state.mode="EXPLORE";
+switchScreen("world");
+return;
+}
+
+if(state.hp<=0){
+switchScreen("death-screen");
+state.mode="DEAD";
+return;
+}
+
+updateCombatUI();
+}
+
+function updateCombatUI(){
+document.getElementById("pHP").innerText=state.hp;
+document.getElementById("eHP").innerText=enemy.hp;
+}
+
+function toggleMenu(){
+if(state.mode==="EXPLORE"){
+state.mode="MENU";
+document.getElementById("menu-overlay").style.display="flex";
+renderInv();
+}else if(state.mode==="MENU"){
+state.mode="EXPLORE";
+document.getElementById("menu-overlay").style.display="none";
+}
+}
+
+function renderInv(){
+let list=document.getElementById("inventory-list");
+list.innerHTML="";
+
+state.inventory.forEach((item,i)=>{
+let div=document.createElement("div");
+div.className="item-row";
+div.innerHTML=`${item.name} <button onclick="useItem(${i})">Use</button>`;
+list.appendChild(div);
+});
+}
+
+function useItem(i){
+let item=state.inventory[i];
+state.hp=Math.min(state.maxHp,state.hp+item.heal);
+state.inventory.splice(i,1);
+renderInv();
+}
+
+function showTab(id,e){
+document.querySelectorAll(".tab-content").forEach(t=>t.style.display="none");
+document.getElementById(id).style.display="block";
+}
+
+document.querySelectorAll(".node").forEach(n=>{
+n.onclick=()=>{
+let id=n.dataset.id;
+if(state.unlocked.includes(id)) return;
+
+if(state.souls>=20){
+state.souls-=20;
+state.unlocked.push(id);
+n.classList.add("unlocked");
+}
+};
+});
+
+function resurrect(){
+state.hp=state.maxHp;
+state.pPos={x:50,y:50};
+startGame();
+}
+
+function saveGame(){
+localStorage.setItem("save",JSON.stringify(state));
+}
+
+function loadGame(){
+let s=localStorage.getItem("save");
+if(s) state=JSON.parse(s);
+}
+
+</script>
+
+</body>
+</html>
